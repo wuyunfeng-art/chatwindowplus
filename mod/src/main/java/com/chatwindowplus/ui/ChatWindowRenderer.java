@@ -164,7 +164,9 @@ public final class ChatWindowRenderer {
             int inputY = panelY + panelH - PADDING - inputH;
             int tabY = inputY - gap - tabH;
             int listY = panelY + PADDING - 1;
+            // 列表高度取整到整行，避免余数像素把最后一行裁掉一半
             int listH = Math.max(LINE_HEIGHT * 3, tabY - gap - listY);
+            listH = (listH / LINE_HEIGHT) * LINE_HEIGHT;
             int inputW = panelW - PADDING * 2;
             return new ChatLayout(true, screenW, screenH, panelX, panelY, panelW, panelH,
                     listX, listY, listW, listH, textX, textW, LINE_HEIGHT, chipW,
@@ -178,8 +180,9 @@ public final class ChatWindowRenderer {
         int hudListW = panelW - 12;
         int hudTextX = panelX + 6 + chipW + 5;
         int hudTextW = Math.max(40, panelX + 6 + hudListW - hudTextX - 4);
+        int hudListH = (panelH - 14) / LINE_HEIGHT * LINE_HEIGHT;
         return new ChatLayout(false, screenW, screenH, panelX, panelY, panelW, panelH,
-                panelX + 6, listY, hudListW, panelH - 14, hudTextX, hudTextW, LINE_HEIGHT, chipW,
+                panelX + 6, listY, hudListW, hudListH, hudTextX, hudTextW, LINE_HEIGHT, chipW,
                 0, 0, 0, 0, 0, 0);
     }
 
@@ -409,8 +412,9 @@ public final class ChatWindowRenderer {
     private static void drawRows(DrawContext context, TextRenderer font, ChatLayout layout, List<Row> rows,
                                  int visibleRows, int mouseX, int mouseY, float fade) {
         int total = rows.size();
-        int from = firstVisibleRow(rows, visibleRows, scroll);
-        int to = Math.min(total, from + visibleRows);
+        View view = visibleRange(rows, visibleRows, scroll);
+        int from = view.from();
+        int to = view.to();
         int x = layout.listX();
         int textX = layout.textX();
         int bottom = layout.listBottom();
@@ -536,21 +540,31 @@ public final class ChatWindowRenderer {
         }
         int visible = layout.visibleRows();
         int total = rows.size();
-        int from = firstVisibleRow(rows, visible, scroll);
-        int to = Math.min(total, from + visible);
+        View view = visibleRange(rows, visible, scroll);
+        int from = view.from();
+        int to = view.to();
         int bottom = layout.listBottom();
         int index = to - 1 - (int) ((bottom - mouseY) / layout.lineH());
         return index >= from && index < to ? index : -1;
     }
 
-    /** 滚动时把首行对齐到一条消息的第一行，避免顶部出现半截消息。 */
-    private static int firstVisibleRow(List<Row> rows, int visible, int scroll) {
+    /**
+     * 可视行区间。底部始终锚定「最新一行」，顶部再尽量对齐到一条消息的开头；
+     * 对齐后多出来的行会画到列表上方并被裁剪区裁掉，这样最新消息不会被挤出可视区。
+     */
+    private record View(int from, int to) {
+    }
+
+    private static View visibleRange(List<Row> rows, int visible, int scroll) {
         int total = rows.size();
-        int from = Math.max(0, total - visible - scroll);
+        int to = MathHelper.clamp(total - scroll, 0, total);
+        int from = Math.max(0, to - visible);
+        // 顶部对齐到整条消息的开头；对齐后多出来的行会画到列表上方，由裁剪区裁掉，
+        // 但底部永远锚定最新一行，保证新消息不会被挤出可视区
         while (from > 0 && !rows.get(from).firstLine()) {
             from--;
         }
-        return from;
+        return new View(from, to);
     }
 
     public static boolean handleClick(double mouseX, double mouseY, TextRenderer font, int screenW, int screenH) {
